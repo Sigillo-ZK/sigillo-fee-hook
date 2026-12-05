@@ -16,9 +16,9 @@ import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step
 ///
 /// What is fixed and what is not:
 ///   - The rate can never be above 5% (`MAX_FEE_BPS`). That ceiling is a constant.
-///   - The owner can set the rate anywhere from zero up to that ceiling, and can change how the
-///     fee is divided between the three wallets. Nothing else.
-///   - Each wallet can hand its own place to a new address. Nobody else can move it.
+///   - The owner can set the rate anywhere from zero up to that ceiling, can change how the fee
+///     is divided between the three wallets, and can replace a wallet. Nothing else.
+///   - Each wallet can also hand its own place to a new address.
 ///   - Nothing the owner or a wallet can do stops a swap: see "paying out" below.
 ///
 /// The fee is always taken in ETH (currency0), never in the token, so a trader gives no approval
@@ -63,7 +63,6 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
     event Paid(uint256 indexed index, address indexed to, uint256 amount);
 
     error NotPoolManager();
-    error NotRecipient();
     error ZeroAddress();
     error SharesMustSumTo100Pct();
     error FeeAboveMaximum();
@@ -152,13 +151,23 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
         emit SharesUpdated(newShares);
     }
 
-    /// @notice Hand a wallet's place, and anything waiting for it, to a new address. Only the
-    /// wallet holding that place can do this.
+    /// @notice Give one of the three places to a new address. The wallet holding the place can
+    /// hand it on, and so can the owner (for a wallet whose key is lost, or a change of team).
+    ///
+    /// When the owner does it, the fees collected so far are settled first: the wallet being
+    /// replaced is paid its part up to this moment, so a replacement never reaches back. If that
+    /// wallet cannot receive ETH, its part stays with the place and goes to the new address.
+    /// When a wallet hands on its own place, what is waiting for it follows to the new address.
     function setRecipient(uint256 index, address to) external {
-        if (msg.sender != recipients[index]) revert NotRecipient();
+        address from = recipients[index];
+        if (msg.sender != from) {
+            _checkOwner();
+            _assign();
+            _pay(index);
+        }
         if (to == address(0)) revert ZeroAddress();
         recipients[index] = to;
-        emit RecipientChanged(index, msg.sender, to);
+        emit RecipientChanged(index, from, to);
     }
 
     function _checkShares(uint16[3] memory s) private pure {

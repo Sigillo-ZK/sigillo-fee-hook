@@ -11,7 +11,7 @@ import {SigilloFeeHook} from "../src/SigilloFeeHook.sol";
 /// Settings, from the environment:
 ///   DEPLOYER_KEY       key that pays for the deployment
 ///   FEE_WALLET_1..3    the three team wallets
-///   HOOK_OWNER         who may change the fee and the split (default: the deployer)
+///   HOOK_OWNER         who may change the fee, the split and the wallets (default: the deployer)
 ///   FEE_BPS            the fee to start at, in basis points (default 200, at most 500)
 ///   POOL_MANAGER       Uniswap v4 pool manager (default: Ethereum mainnet's)
 /// The split starts at a third each.

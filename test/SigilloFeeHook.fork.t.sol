@@ -311,18 +311,70 @@ contract SigilloFeeHookForkTest is Test {
         assertEq(address(hook).balance, 0.07 ether, "a fee of zero takes nothing and the swap still goes through");
     }
 
-    function test_SetRecipient_OnlyThatWallet() public {
-        vm.expectRevert(SigilloFeeHook.NotRecipient.selector);
-        vm.prank(hookOwner);
-        hook.setRecipient(0, hookOwner);
+    function test_SetRecipient_TheWalletItselfOrTheOwner_NobodyElse() public {
+        address stranger = makeAddr("stranger");
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.prank(stranger);
+        hook.setRecipient(0, stranger);
 
-        vm.expectRevert(SigilloFeeHook.NotRecipient.selector);
+        // one team wallet cannot take another's place
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, team[1]));
         vm.prank(team[1]);
         hook.setRecipient(0, team[1]);
 
         vm.expectRevert(SigilloFeeHook.ZeroAddress.selector);
         vm.prank(team[0]);
         hook.setRecipient(0, address(0));
+        vm.expectRevert(SigilloFeeHook.ZeroAddress.selector);
+        vm.prank(hookOwner);
+        hook.setRecipient(0, address(0));
+
+        // a wallet hands its own place on
+        address next = makeAddr("next");
+        vm.prank(team[0]);
+        hook.setRecipient(0, next);
+        assertEq(hook.recipients(0), next);
+        // and has no say over it afterwards
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, team[0]));
+        vm.prank(team[0]);
+        hook.setRecipient(0, team[0]);
+    }
+
+    function test_SetRecipient_ByTheOwner_PaysTheOldWalletFirst() public {
+        assertTrue(_exactIn(bob, true, 1 ether)); // 0.02 ETH of fees: 0.01, 0.006, 0.004
+        address fresh = makeAddr("fresh");
+        vm.prank(hookOwner);
+        hook.setRecipient(0, fresh);
+        assertEq(hook.recipients(0), fresh);
+        assertEq(team[0].balance, 0.01 ether, "the replaced wallet got its part up to that moment");
+        assertEq(fresh.balance, 0);
+
+        // from here on the new wallet is the one paid
+        assertTrue(_exactIn(bob, true, 1 ether));
+        hook.distribute();
+        assertEq(team[0].balance, 0.01 ether);
+        assertEq(fresh.balance, 0.01 ether);
+        assertEq(team[1].balance, 0.012 ether);
+        assertEq(team[2].balance, 0.008 ether);
+        assertEq(address(hook).balance, 0);
+    }
+
+    function test_SetRecipient_ByTheOwner_AWalletThatRefusesEthLosesNothingToTheHook() public {
+        Stubborn stubborn = new Stubborn();
+        vm.prank(team[0]);
+        hook.setRecipient(0, address(stubborn));
+        assertTrue(_exactIn(bob, true, 1 ether));
+
+        // it cannot be paid, so the owner replacing it cannot be stopped by it either:
+        // its part stays with the place and goes to the new address
+        address fresh = makeAddr("fresh");
+        vm.prank(hookOwner);
+        hook.setRecipient(0, fresh);
+        assertEq(address(stubborn).balance, 0);
+        assertEq(hook.owed(0), 0.01 ether);
+        hook.distribute();
+        assertEq(fresh.balance, 0.01 ether);
+        assertEq(address(hook).balance, 0);
     }
 
     function test_OnlyThePoolManagerCallsTheHook() public {

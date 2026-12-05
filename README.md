@@ -8,8 +8,9 @@ A Uniswap v4 hook that charges **a share of the ETH side of every swap** in a po
 
 - **The rate can never be above 5%** (`MAX_FEE_BPS = 500`). That ceiling is a constant.
 - **The owner can set the rate** anywhere from zero to that ceiling with `setFee`. It applies from the next swap on. A trader's own price limit covers a change that lands just before their swap: the swap gives at least what they asked for, or it fails.
-- **The owner can change the split** between the three wallets with `setShares`, which must sum to exactly 100%. The rate and the split are the owner's only powers. Ownership is `Ownable2Step`.
-- **Each wallet can hand its own place to a new address** with `setRecipient`. Nobody else can move it, the owner included.
+- **The owner can change the split** between the three wallets with `setShares`, which must sum to exactly 100%.
+- **The owner can replace a wallet** with `setRecipient`. The wallet being replaced is paid its part of the fees collected up to that moment first, so a replacement never reaches back. Each wallet can also hand its own place to a new address.
+- The rate, the split and the wallets are the owner's only powers. None of them can stop or redirect a swap. Ownership is `Ownable2Step`.
 - Not upgradeable. No restrictions on creating pools, adding liquidity or swapping.
 
 ## How the fee is taken
@@ -35,7 +36,7 @@ A swap never calls a wallet, so nothing a wallet does can stop one. A wallet tha
 
 ## Tests
 
-Twelve tests on a pinned mainnet fork, against the real pool manager, position manager, Universal Router and Permit2: all four swap shapes, the fee and its ceiling, the split (fuzzed shares and trade sizes), owner and wallet permissions, and a wallet that refuses ETH.
+Fourteen tests on a pinned mainnet fork, against the real pool manager, position manager, Universal Router and Permit2: all four swap shapes, the fee and its ceiling, the split (fuzzed shares and trade sizes), owner and wallet permissions, replacing a wallet, and a wallet that refuses ETH.
 
 ```bash
 git submodule update --init
@@ -52,6 +53,12 @@ source .env && forge script script/DeployFeeHook.s.sol --rpc-url "$MAINNET_RPC_U
 ```
 
 Needs `DEPLOYER_KEY` and `FEE_WALLET_1` to `FEE_WALLET_3`. The fee starts at 2% (`FEE_BPS`, in basis points, to start elsewhere) and the split at a third each. The pool is created separately, naming the hook in its pool key.
+
+`script/TestPool.s.sol` opens a small ETH / test-token pool on a deployed hook (`HOOK`), to see it working on a live network:
+
+```bash
+source .env && forge script script/TestPool.s.sol --tc TestPool --rpc-url "$MAINNET_RPC_URL" --broadcast
+```
 
 ## License
 
