@@ -11,13 +11,15 @@ import {BeforeSwapDelta, BeforeSwapDeltaLibrary, toBeforeSwapDelta} from "v4-cor
 import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 /// @title SigilloFeeHook
-/// @notice Uniswap v4 hook that charges 2% of the ETH side of every swap in a pool that uses it,
-/// on buys and on sells, to fund development. The fee is split between three team wallets.
+/// @notice Uniswap v4 hook that charges a share of the ETH side of every swap in a pool that
+/// uses it, on buys and on sells, to fund development. The fee is split between three wallets.
 ///
 /// What is fixed and what is not:
-///   - The rate is a constant. Nobody can change what traders pay.
-///   - The owner can change how the fee is divided between the three wallets, nothing else.
+///   - The rate can never be above 5% (`MAX_FEE_BPS`). That ceiling is a constant.
+///   - The owner can set the rate anywhere from zero up to that ceiling, and can change how the
+///     fee is divided between the three wallets. Nothing else.
 ///   - Each wallet can hand its own place to a new address. Nobody else can move it.
+///   - Nothing the owner or a wallet can do stops a swap: see "paying out" below.
 ///
 /// The fee is always taken in ETH (currency0), never in the token, so a trader gives no approval
 /// to this hook and a protected SGL holder gets no extra confirmation because of it. A hook can
@@ -26,9 +28,10 @@ import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step
 ///   - ETH is the unspecified amount (exact-in sell, exact-out buy): charged in afterSwap.
 /// Pools whose currency0 is not ETH pass through untaxed.
 ///
-/// A swap only moves the fee into this contract. Paying it out is a separate call, `distribute`,
-/// which anyone can make. A wallet that cannot receive ETH therefore never blocks a trade: its
-/// part waits here until it can be paid.
+/// A swap only moves the fee into this contract and never calls a wallet. Paying it out is a
+/// separate call, `distribute`, which anyone can make. So a wallet that cannot receive ETH, or
+/// one replaced by a contract that reverts on purpose, cannot block a trade or the other
+/// wallets: its part waits here until it can be paid.
 ///
 /// The deployed address must carry the hook's permissions in its low 14 bits
 /// (beforeSwap | afterSwap | beforeSwapReturnDelta | afterSwapReturnDelta = 0x00CC),
@@ -36,11 +39,15 @@ import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step
 contract SigilloFeeHook is IHooks, Ownable2Step {
     using SafeCast for uint256;
 
-    uint256 public constant FEE_BPS = 200;
+    /// @notice The highest the fee can ever be set: 5% of the ETH side.
+    uint256 public constant MAX_FEE_BPS = 500;
     uint256 internal constant BPS = 10_000;
     uint256 internal constant WALLETS = 3;
 
     IPoolManager public immutable poolManager;
+
+    /// @notice The fee, in basis points of the ETH side of a swap. Never above `MAX_FEE_BPS`.
+    uint16 public feeBps;
 
     /// @notice The three wallets the fee is divided between.
     address[3] public recipients;
@@ -50,6 +57,7 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
     uint256[3] public owed;
     uint256 internal totalOwed;
 
+    event FeeChanged(uint16 from, uint16 to);
     event SharesUpdated(uint16[3] shares);
     event RecipientChanged(uint256 indexed index, address indexed from, address indexed to);
     event Paid(uint256 indexed index, address indexed to, uint256 amount);
@@ -58,9 +66,14 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
     error NotRecipient();
     error ZeroAddress();
     error SharesMustSumTo100Pct();
+    error FeeAboveMaximum();
     error HookNotImplemented();
 
-    constructor(IPoolManager pm, address[3] memory recipients_, uint16[3] memory shares_, address owner_) Ownable(owner_) {
+    constructor(IPoolManager pm, address[3] memory recipients_, uint16[3] memory shares_, uint16 feeBps_, address owner_)
+        Ownable(owner_)
+    {
+        if (feeBps_ > MAX_FEE_BPS) revert FeeAboveMaximum();
+        feeBps = feeBps_;
         for (uint256 i; i < WALLETS; i++) {
             if (recipients_[i] == address(0)) revert ZeroAddress();
         }
@@ -118,6 +131,15 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
             owed[i] += amount;
             totalOwed += amount;
         }
+    }
+
+    /// @notice Change the fee, anywhere from zero to `MAX_FEE_BPS`. It applies to swaps from the
+    /// next one on. A trader's own price limit covers a change that lands just before their swap:
+    /// the swap gives at least what they asked for, or it fails.
+    function setFee(uint16 newFeeBps) external onlyOwner {
+        if (newFeeBps > MAX_FEE_BPS) revert FeeAboveMaximum();
+        emit FeeChanged(feeBps, newFeeBps);
+        feeBps = newFeeBps;
     }
 
     /// @notice Change how the fee is divided. Fees collected so far are set aside at the old
@@ -212,7 +234,7 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
             return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
         }
         uint256 amount = params.amountSpecified < 0 ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);
-        uint256 fee = (amount * FEE_BPS) / BPS;
+        uint256 fee = (amount * feeBps) / BPS;
         if (fee == 0) return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
 
         // The take puts the hook at -fee; the returned delta credits it +fee. Net zero for the
@@ -232,7 +254,7 @@ contract SigilloFeeHook is IHooks, Ownable2Step {
         }
         int128 a0 = delta.amount0();
         uint256 amount = a0 < 0 ? uint256(uint128(-a0)) : uint256(uint128(a0));
-        uint256 fee = (amount * FEE_BPS) / BPS;
+        uint256 fee = (amount * feeBps) / BPS;
         if (fee == 0) return (IHooks.afterSwap.selector, 0);
 
         poolManager.take(key.currency0, address(this), fee);

@@ -11,7 +11,8 @@ import {SigilloFeeHook} from "../src/SigilloFeeHook.sol";
 /// Settings, from the environment:
 ///   DEPLOYER_KEY       key that pays for the deployment
 ///   FEE_WALLET_1..3    the three team wallets
-///   HOOK_OWNER         who may change the split (default: the deployer)
+///   HOOK_OWNER         who may change the fee and the split (default: the deployer)
+///   FEE_BPS            the fee to start at, in basis points (default 200, at most 500)
 ///   POOL_MANAGER       Uniswap v4 pool manager (default: Ethereum mainnet's)
 /// The split starts at a third each.
 ///
@@ -30,8 +31,9 @@ contract DeployFeeHook is Script {
         require(pm.code.length > 0, "no pool manager at POOL_MANAGER on this network");
         address[3] memory wallets = [vm.envAddress("FEE_WALLET_1"), vm.envAddress("FEE_WALLET_2"), vm.envAddress("FEE_WALLET_3")];
         uint16[3] memory shares = [uint16(3334), 3333, 3333];
+        uint16 feeBps = uint16(vm.envOr("FEE_BPS", uint256(200)));
 
-        bytes32 initHash = keccak256(abi.encodePacked(type(SigilloFeeHook).creationCode, abi.encode(pm, wallets, shares, owner)));
+        bytes32 initHash = keccak256(abi.encodePacked(type(SigilloFeeHook).creationCode, abi.encode(pm, wallets, shares, feeBps, owner)));
         address expected;
         bytes32 salt;
         for (uint256 i; i < 1_000_000; i++) {
@@ -45,12 +47,13 @@ contract DeployFeeHook is Script {
         require(expected != address(0), "no salt found");
 
         vm.startBroadcast(pk);
-        SigilloFeeHook hook = new SigilloFeeHook{salt: salt}(IPoolManager(pm), wallets, shares, owner);
+        SigilloFeeHook hook = new SigilloFeeHook{salt: salt}(IPoolManager(pm), wallets, shares, feeBps, owner);
         vm.stopBroadcast();
 
         require(address(hook) == expected, "CREATE2 address mismatch");
         console2.log("SigilloFeeHook:", address(hook));
         console2.log("owner         :", owner);
+        console2.log("fee (bps)     :", feeBps);
         console2.log("wallet 1 (33.34%):", wallets[0]);
         console2.log("wallet 2 (33.33%):", wallets[1]);
         console2.log("wallet 3 (33.33%):", wallets[2]);

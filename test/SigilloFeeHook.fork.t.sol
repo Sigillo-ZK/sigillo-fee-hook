@@ -137,11 +137,11 @@ contract SigilloFeeHookForkTest is Test {
 
     /// @dev The hook's address has to carry its permissions, so the salt is searched for.
     function _deployHook(address[3] memory wallets, uint16[3] memory shares_) internal returns (SigilloFeeHook h) {
-        bytes32 initHash = keccak256(abi.encodePacked(type(SigilloFeeHook).creationCode, abi.encode(PM, wallets, shares_, hookOwner)));
+        bytes32 initHash = keccak256(abi.encodePacked(type(SigilloFeeHook).creationCode, abi.encode(PM, wallets, shares_, uint16(200), hookOwner)));
         for (uint256 i; i < 500_000; i++) {
             address a = address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), bytes32(i), initHash)))));
             if (uint160(a) & 0x3FFF == FLAGS && a.code.length == 0) {
-                h = new SigilloFeeHook{salt: bytes32(i)}(PM, wallets, shares_, hookOwner);
+                h = new SigilloFeeHook{salt: bytes32(i)}(PM, wallets, shares_, uint16(200), hookOwner);
                 assertEq(address(h), a);
                 return h;
             }
@@ -284,6 +284,31 @@ contract SigilloFeeHookForkTest is Test {
         hook.pay(0);
         assertEq(fresh.balance, 0.01 ether);
         assertEq(address(hook).balance, 0);
+    }
+
+    function test_SetFee_OnlyOwner_NeverAbove5Percent_AppliesFromTheNextSwap() public {
+        assertEq(hook.feeBps(), 200);
+        assertEq(hook.MAX_FEE_BPS(), 500);
+
+        vm.expectRevert();
+        vm.prank(team[0]);
+        hook.setFee(100);
+
+        vm.expectRevert(SigilloFeeHook.FeeAboveMaximum.selector);
+        vm.prank(hookOwner);
+        hook.setFee(501);
+
+        // a swap at 2%, then the ceiling, then nothing at all
+        assertTrue(_exactIn(bob, true, 1 ether));
+        assertEq(address(hook).balance, 0.02 ether);
+        vm.prank(hookOwner);
+        hook.setFee(500);
+        assertTrue(_exactIn(bob, true, 1 ether));
+        assertEq(address(hook).balance, 0.02 ether + 0.05 ether, "5% from the next swap, nothing reaching back");
+        vm.prank(hookOwner);
+        hook.setFee(0);
+        assertTrue(_exactIn(bob, true, 1 ether));
+        assertEq(address(hook).balance, 0.07 ether, "a fee of zero takes nothing and the swap still goes through");
     }
 
     function test_SetRecipient_OnlyThatWallet() public {
