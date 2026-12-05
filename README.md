@@ -2,7 +2,15 @@
 
 A Uniswap v4 hook that charges **a share of the ETH side of every swap** in a pool that uses it, on buys and on sells: 2% to start with, never more than 5%. The fee funds development of [Sigillo](https://sigillo.cc) and is split between three team wallets.
 
-**Status:** not audited, not deployed.
+**Status:** not audited. Deployed on Ethereum mainnet, source verified:
+
+| | |
+|---|---|
+| Hook | [`0xC56914d2aF31531dA162606861BE58DADBb400Cc`](https://etherscan.io/address/0xC56914d2aF31531dA162606861BE58DADBb400Cc#code) |
+| Test pool (ETH / a test token of no value, 0.3%, tick spacing 60) | pool ID `0x616617954b259186209a48269dc8f0f03bb46ea4b2faa96fe9d1eca2b5d0c92d` |
+| Test token | [`0x0D3657fF48f2c0204DfE4e7A38B716A8b9833991`](https://etherscan.io/address/0x0D3657fF48f2c0204DfE4e7A38B716A8b9833991) |
+
+The hook needs no custom calldata: a swap through it is an ordinary v4 swap with empty hook data.
 
 ## What is fixed and what is not
 
