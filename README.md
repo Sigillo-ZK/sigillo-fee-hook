@@ -10,6 +10,16 @@ A Uniswap v4 hook that charges **a share of the ETH side of every swap** in a po
 | Test pool (ETH / a test token of no value, 0.3%, tick spacing 60) | pool ID `0x616617954b259186209a48269dc8f0f03bb46ea4b2faa96fe9d1eca2b5d0c92d` |
 | Test token | [`0x0D3657fF48f2c0204DfE4e7A38B716A8b9833991`](https://etherscan.io/address/0x0D3657fF48f2c0204DfE4e7A38B716A8b9833991) |
 
+The same code is on Robinhood Chain (chain 4663), source verified on Sourcify:
+
+| | |
+|---|---|
+| Hook | `0x561f40C103c0951902B89CD7408abF2D98CcC0Cc` |
+| Test pool (ETH / a test token, 0.3%, tick spacing 60) | pool ID `0x2251bbfadbbe2fc75f8ece296ddf79df7ac2fc8e82db9d9c15ff3f587090d18b` |
+| Test token | `0x08ab09820967b7b2c40fda4c58a5f150ef880c41` |
+
+The addresses differ between the two networks because Uniswap's pool manager, which the hook is built with, sits at a different address on each.
+
 The hook needs no custom calldata: a swap through it is an ordinary v4 swap with empty hook data.
 
 ## What is fixed and what is not
